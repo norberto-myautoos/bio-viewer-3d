@@ -218,9 +218,12 @@ function init(): void {
   };
 
   const run = async (task: () => Promise<Source>) => {
+    const ov = document.getElementById('loading');
+    ov?.classList.remove('hidden');
     setStatus(() => t('loading'));
     try { show(await task()); }
     catch (e) { const m = (e as Error).message; setStatus(() => t('error', { m })); console.error(e); }
+    finally { ov?.classList.add('hidden'); }
   };
 
   langSelect.addEventListener('change', () => {
@@ -255,6 +258,12 @@ function init(): void {
     s.className = 'chip'; s.style.background = bg; s.style.color = fg; s.textContent = text;
     return s;
   };
+  const help = (k: string) => {
+    const d = document.createElement('div');
+    d.className = 'edu-title';
+    d.textContent = t(k);
+    return d;
+  };
   const updateLegend = () => {
     const box = document.getElementById('legend');
     if (!box) return;
@@ -263,12 +272,12 @@ function init(): void {
     const title = document.createElement('div');
     if (mode === 'confidence' && predicted) {
       title.textContent = t('legPl');
-      box.append(title, chip('#0053d6', '>90', '#fff'), chip('#65cbf3', '70–90'), chip('#ffdb13', '50–70'), chip('#ff7d45', '<50'));
+      box.append(title, chip('#0053d6', '>90', '#fff'), chip('#65cbf3', '70–90'), chip('#ffdb13', '50–70'), chip('#ff7d45', '<50'), help('plddtHelp'));
     } else if (mode === 'confidence') {
       title.textContent = t('legB');
       const bar = document.createElement('div');
       bar.className = 'gradbar';
-      box.append(title, bar);
+      box.append(title, bar, help('bHelp'));
     } else if (mode === 'ss' || mode === 'element') {
       title.textContent = t('legSS') + (renderer.ssEstimated ? ` ${t('est')}` : '');
       box.append(title, chip('#e5484d', t('ssH'), '#fff'), chip('#f5c542', t('ssE')), chip('#9ca3af', t('ssC')));
@@ -278,6 +287,9 @@ function init(): void {
   const tip = document.getElementById('atom-tooltip');
   document.getElementById('tt-close')?.addEventListener('click', () => tip?.classList.add('hidden'));
   const dom = manager.renderer.domElement;
+  const hint = document.getElementById('hint');
+  dom.addEventListener('pointerdown', () => hint?.classList.add('hidden'), { once: true });
+  setTimeout(() => hint?.classList.add('hidden'), 20000);
   let down: [number, number] | null = null;
   dom.addEventListener('pointerdown', (e) => { down = [e.clientX, e.clientY]; });
   dom.addEventListener('pointerup', (e) => {
@@ -335,6 +347,10 @@ function init(): void {
       for (const s of sites.filter((x) => x.kind !== 'variant')) box.appendChild(mk(s));
       const vars = sites.filter((x) => x.kind === 'variant');
       if (vars.length) {
+        const vh = document.createElement('div');
+        vh.className = 'edu-title';
+        vh.textContent = t('eduVars', { n: vars.length });
+        box.appendChild(vh);
         // Las variantes van en una caja con altura máxima y desplazamiento propio
         const vbox = document.createElement('div');
         Object.assign(vbox.style, {

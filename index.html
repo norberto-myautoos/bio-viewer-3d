@@ -41,7 +41,7 @@
       <label><input id="use-tr" autocomplete="off" type="checkbox" /> <span data-i18n="trOpt"></span></label>
       <div class="stats">
         <span data-i18n="nAtoms"></span>: <b id="stat-atoms">-</b> ·
-        <span data-i18n="nChains"></span>: <b id="stat-chains">-</b> · FPS: <b id="stat-fps">-</b>
+        <span data-i18n="nChains"></span>: <b id="stat-chains">-</b> · <span data-i18n-title="fpsTip" style="cursor:help;text-decoration:underline dotted">FPS</span>: <b id="stat-fps">-</b>
       </div>
       <div id="legend"></div>
       <button id="export-btn" data-i18n="png"></button>
@@ -60,6 +60,8 @@
     </div>
     <div id="sources-modal" class="hidden"><div class="modal-card"><div class="tt-head"><strong data-i18n="srcTitle"></strong><button id="src-close">×</button></div><div id="src-body"></div></div></div>
     <div id="atom-tooltip" class="hidden"><div class="tt-head"><strong id="tt-title"></strong><button id="tt-close">×</button></div><div id="tt-body"></div></div>
+    <div id="loading" class="hidden"><div class="spinner"></div><div data-i18n="loadingLong"></div></div>
+    <div id="hint" data-i18n="hint"></div>
     <div id="canvas-container"></div>
     <script type="module" src="/src/main.ts"></script>
   </body>
