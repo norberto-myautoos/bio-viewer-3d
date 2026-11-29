@@ -15,6 +15,9 @@ interface Site { kind: 'binding' | 'active' | 'variant'; start: number; end: num
 interface RawInfo { name?: string; gene?: string; org?: string; method?: string; fn?: string; diseases?: { name: string; text?: string }[]; sites?: Site[] }
 type Item = [label: string, text: string];
 
+let stepTotal = 1;
+let onStep: (n: number, total: number, key: string) => void = () => undefined;
+
 const today = (): string => new Date().toISOString().slice(0, 10);
 
 /** Clasificación aproximada: ¿la descripción de la variante sugiere una enfermedad? */
@@ -32,12 +35,17 @@ async function getText(url: string): Promise<string> {
 async function fetchById(raw: string): Promise<Source> {
   const id = raw.trim().split(/\s+/)[0].toUpperCase();
   if (/^[0-9][A-Z0-9]{3}$/.test(id)) {
+    stepTotal = 2;
+    onStep(1, 2, 'stepDl');
     const text = await getText(`https://files.rcsb.org/download/${id}.pdb`);
     return { text, name: id, predicted: false, kind: 'pdb', id, provider: 'RCSB PDB', license: 'CC0 1.0', date: today() };
   }
+  stepTotal = 3;
+  onStep(1, 3, 'stepMeta');
   const meta = JSON.parse(await getText(`https://alphafold.ebi.ac.uk/api/prediction/${id}`));
   const entry = Array.isArray(meta) ? meta[0] : meta;
   if (!entry?.pdbUrl) throw new Error(t('noAf'));
+  onStep(2, 3, 'stepDl');
   const text = await getText(entry.pdbUrl);
   const m = entry as AfMeta;
   return {
@@ -188,9 +196,21 @@ function init(): void {
     if (myId !== renderId) return;
     const origin = t(lang === 'en' ? 'fnSrc' : tr ? 'fnTr' : 'fnEn');
     renderCard([...head, [`${t('l_fn')} (${origin})`, tr ?? info.fn], ...tail]);
+    if (lang !== 'en' && !tr) {
+      const tb = document.createElement('button');
+      tb.className = 'chip-btn';
+      tb.textContent = t('trNow');
+      tb.addEventListener('click', () => {
+        const c = document.getElementById('use-tr') as HTMLInputElement | null;
+        if (c) c.checked = true;
+        void renderInfo();
+      });
+      $('info-card').appendChild(tb);
+    }
   };
 
   const show = (src: Source) => {
+    onStep(stepTotal, stepTotal, 'stepDraw');
     predicted = src.predicted;
     const atoms = PdbParser.parse(src.text);
     if (atoms.length === 0) throw new Error(t('noAtoms'));
@@ -220,6 +240,8 @@ function init(): void {
   const run = async (task: () => Promise<Source>) => {
     const ov = document.getElementById('loading');
     ov?.classList.remove('hidden');
+    stepTotal = 1;
+    onStep(0, 1, 'stepStart');
     setStatus(() => t('loading'));
     try { show(await task()); }
     catch (e) { const m = (e as Error).message; setStatus(() => t('error', { m })); console.error(e); }
@@ -323,6 +345,7 @@ function init(): void {
     renderer.highlight([]);
     const dis = info.diseases ?? [];
     const sites = info.sites ?? [];
+    document.getElementById('goto-edu')?.classList.toggle('hidden', !(dis.length || sites.length));
     if (dis.length) {
       const p = document.createElement('p');
       const b = document.createElement('b');
@@ -346,25 +369,47 @@ function init(): void {
       };
       for (const s of sites.filter((x) => x.kind !== 'variant')) box.appendChild(mk(s));
       const vars = sites.filter((x) => x.kind === 'variant');
+      const clear = document.createElement('button');
+      clear.className = 'chip-btn';
+      clear.textContent = t('eduClear');
+      clear.addEventListener('click', () => renderer.highlight([]));
       if (vars.length) {
         const vh = document.createElement('div');
         vh.className = 'edu-title';
         vh.textContent = t('eduVars', { n: vars.length });
         box.appendChild(vh);
-        // Las variantes van en una caja con altura máxima y desplazamiento propio
+        let ex: RegExpExecArray | null = null;
+        for (const v of vars) { ex = /^([A-Z])(\d+)([A-Z]):/.exec(v.label); if (ex) break; }
+        if (ex) {
+          const eh = document.createElement('div');
+          eh.className = 'edu-title';
+          eh.textContent = t('varHelp', { c: `${ex[1]}${ex[2]}${ex[3]}`, p: ex[2], o: ex[1], n: ex[3] });
+          box.appendChild(eh);
+        }
+        const row = document.createElement('div');
+        Object.assign(row.style, { display: 'flex', gap: '6px', marginTop: '6px' });
+        const inp = document.createElement('input');
+        inp.id = 'var-filter';
+        inp.type = 'text';
+        inp.placeholder = t('varFilter');
+        row.append(inp, clear);
+        box.appendChild(row);
         const vbox = document.createElement('div');
         Object.assign(vbox.style, {
-          maxHeight: '190px', overflowY: 'auto', marginTop: '6px', padding: '4px',
+          maxHeight: '260px', overflowY: 'auto', marginTop: '6px', padding: '4px',
           border: '1px solid rgba(255,255,255,.12)', borderRadius: '8px',
         });
         for (const s of vars) vbox.appendChild(mk(s));
+        inp.addEventListener('input', () => {
+          const q = inp.value.trim().toLowerCase();
+          vbox.querySelectorAll<HTMLButtonElement>('button').forEach((b) => {
+            b.style.display = !q || b.title.toLowerCase().includes(q) ? '' : 'none';
+          });
+        });
         box.appendChild(vbox);
+      } else {
+        box.appendChild(clear);
       }
-      const clear = document.createElement('button');
-      clear.className = 'chip-btn';
-      clear.textContent = t('eduClear');
-      clear.addEventListener('click', () => renderer.highlight([]));
-      box.appendChild(clear);
       if (vars.some((v) => v.disease)) {
         const l = document.createElement('div');
         l.className = 'edu-title';
@@ -420,6 +465,14 @@ function init(): void {
     const el = document.getElementById(id) as HTMLInputElement | null;
     if (el) el.checked = on;
   }
+  onStep = (n, total, key) => {
+    const f = document.getElementById('load-fill');
+    if (f) f.style.width = `${Math.round((n / total) * 100)}%`;
+    const l = document.getElementById('load-step');
+    if (l) l.textContent = `${t(key)} (${n}/${total})`;
+  };
+  document.getElementById('reset-btn')?.addEventListener('click', () => manager.fitToRadius(renderer.radius));
+  document.getElementById('goto-edu')?.addEventListener('click', () => document.getElementById('edu')?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
   langSelect.value = initLang();
   refreshLabels();
   manager.start((fps) => { $('stat-fps').textContent = String(fps); });
