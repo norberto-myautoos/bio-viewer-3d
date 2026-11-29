@@ -409,17 +409,34 @@ function init(): void {
         row.append(inp, clear);
         box.appendChild(row);
         const vbox = document.createElement('div');
-        // Sin altura fija ni scroll interno: la lista usa el scroll del panel,
-        // así se ven muchas más variantes a primera vista (antes 6-7 en P68871).
+        // Se ven las primeras 12; el resto se despliega con el botón de abajo,
+        // para que la lista no alargue todo el panel (antes 6-7 en P68871).
         Object.assign(vbox.style, { marginTop: '6px', padding: '4px' });
-        for (const s of vars) vbox.appendChild(mk(s));
+        const vbtns = vars.map((s) => mk(s));
+        vbtns.forEach((b) => vbox.appendChild(b));
+        const SHOWN = 12;
+        let expanded = false;
+        const moreBtn = document.createElement('button');
+        moreBtn.className = 'chip-btn';
+        const applyLimit = () => {
+          vbtns.forEach((b, i) => { b.style.display = i < SHOWN || expanded ? 'block' : 'none'; });
+          moreBtn.textContent = expanded ? 'Ver menos' : `Ver las ${vars.length} variantes`;
+          moreBtn.style.display = vars.length > SHOWN ? '' : 'none';
+        };
+        moreBtn.addEventListener('click', () => { expanded = !expanded; applyLimit(); });
+        applyLimit();
         inp.addEventListener('input', () => {
           const q = inp.value.trim().toLowerCase();
-          vbox.querySelectorAll<HTMLButtonElement>('button').forEach((b) => {
-            b.style.display = !q || b.title.toLowerCase().includes(q) ? 'block' : 'none';
-          });
+          if (q) {
+            // Al buscar se muestran solo las que coinciden, sin el límite de 12.
+            vbtns.forEach((b) => { b.style.display = b.title.toLowerCase().includes(q) ? 'block' : 'none'; });
+            moreBtn.style.display = 'none';
+          } else {
+            applyLimit();
+          }
         });
         box.appendChild(vbox);
+        box.appendChild(moreBtn);
       } else {
         box.appendChild(clear);
       }
