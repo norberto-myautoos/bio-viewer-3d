@@ -99,10 +99,12 @@ async function fetchInfo(src: Source): Promise<RawInfo> {
         const alt = f.alternativeSequence;
         const o = alt?.originalSequence;
         const na = alt?.alternativeSequences?.[0];
+        let code = `${s}${e !== s ? '–' + e : ''}`;
+        if (o && na && o.length === 1 && na.length === 1) code = `${o}${s}${na}`;
+        else if (o && !na) code = `${o}${s}${e !== s ? '–' + e : ''}del`;
+        else if (o && na) code = `${o}${s}→${na}`;
         const label = kind === 'variant'
-          ? (o && na && o.length === 1 && na.length === 1
-            ? `${o}${s}${na}: ${desc}`
-            : `${s}${e !== s ? '–' + e : ''}: ${desc}`)
+          ? `${code}: ${desc}`
           : `${f.ligand?.name ?? f.description ?? f.type} (${s}${e !== s ? '–' + e : ''})`;
         sites.push({ kind, start: s, end: e, label, disease: kind === 'variant' && isDisease(desc) });
       }
@@ -362,7 +364,10 @@ function init(): void {
       const mk = (s: Site): HTMLButtonElement => {
         const b = document.createElement('button');
         b.className = `chip-btn ${s.kind}${s.disease ? ' dis' : ''}`;
-        b.textContent = s.label.length > 46 ? `${s.label.slice(0, 46)}…` : s.label;
+        b.textContent = s.kind === 'variant' || s.label.length <= 46 ? s.label : `${s.label.slice(0, 46)}…`;
+        if (s.kind === 'variant') {
+          Object.assign(b.style, { display: 'block', width: '100%', boxSizing: 'border-box', textAlign: 'left', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' });
+        }
         b.title = s.label;
         b.addEventListener('click', () => renderer.highlight([{ start: s.start, end: s.end, color: colors[s.kind] }]));
         return b;
@@ -396,14 +401,14 @@ function init(): void {
         box.appendChild(row);
         const vbox = document.createElement('div');
         Object.assign(vbox.style, {
-          maxHeight: '260px', overflowY: 'auto', marginTop: '6px', padding: '4px',
+          maxHeight: '300px', overflowY: 'auto', marginTop: '6px', padding: '4px',
           border: '1px solid rgba(255,255,255,.12)', borderRadius: '8px',
         });
         for (const s of vars) vbox.appendChild(mk(s));
         inp.addEventListener('input', () => {
           const q = inp.value.trim().toLowerCase();
           vbox.querySelectorAll<HTMLButtonElement>('button').forEach((b) => {
-            b.style.display = !q || b.title.toLowerCase().includes(q) ? '' : 'none';
+            b.style.display = !q || b.title.toLowerCase().includes(q) ? 'block' : 'none';
           });
         });
         box.appendChild(vbox);
