@@ -25,6 +25,11 @@ const isDisease = (d: string): boolean =>
   /\bin [A-Z][A-Z0-9-]*[A-Z0-9](?![A-Za-z0-9])/.test(d) ||
   /thalass|an(a)?emia|disease|syndrome|cardiomyopathy|deficien|dystroph|carcinoma|cancer|neuropath|retinitis|sickle/i.test(d);
 
+/** Códigos verificados para variantes que UniProt trae sin letras de aminoácido.
+ *  P68871:24 = Hb Freiburg, deleción de la valina beta23 (UniProt 24), Val→0
+ *  (Huisman et al. 1996; PubMed 3391614). No inventar códigos para otros casos. */
+const KNOWN_VARIANT_CODES: Record<string, string> = { 'P68871:24': 'V24del' };
+
 async function getText(url: string): Promise<string> {
   const res = await fetch(url);
   if (!res.ok) throw new Error(`HTTP ${res.status} en ${url}`);
@@ -103,6 +108,9 @@ async function fetchInfo(src: Source): Promise<RawInfo> {
         if (o && na && o.length === 1 && na.length === 1) code = `${o}${s}${na}`;
         else if (o && !na) code = `${o}${s}${e !== s ? '–' + e : ''}del`;
         else if (o && na) code = `${o}${s}→${na}`;
+        // Sin letras en los datos (p. ej. "24: in Freiburg"): usar el código
+        // verificado si existe; si no, se deja el número tal cual, no se inventa.
+        if (/^\d+(–\d+)?$/.test(code)) code = KNOWN_VARIANT_CODES[`${src.id}:${s}`] ?? code;
         const label = kind === 'variant'
           ? `${code}: ${desc}`
           : `${f.ligand?.name ?? f.description ?? f.type} (${s}${e !== s ? '–' + e : ''})`;
@@ -120,7 +128,7 @@ const trCache = new Map<string, string>();
 async function translate(text: string, lang: Lang): Promise<string | null> {
   if (lang === 'en') return text;
   const key = `${lang}|${text}`;
-  const hit = trCache.get(key);
+    const hit = trCache.get(key);
   if (hit) return hit;
   try {
     const d = JSON.parse(await getText(
@@ -249,8 +257,7 @@ function init(): void {
     catch (e) { const m = (e as Error).message; setStatus(() => t('error', { m })); console.error(e); }
     finally { ov?.classList.add('hidden'); }
   };
-
-  langSelect.addEventListener('change', () => {
+    langSelect.addEventListener('change', () => {
     setLang(langSelect.value as Lang);
     refreshLabels();
     updateLegend();
@@ -380,8 +387,10 @@ function init(): void {
       clear.addEventListener('click', () => renderer.highlight([]));
       if (vars.length) {
         const vh = document.createElement('div');
-        vh.className = 'edu-title';
+                vh.className = 'edu-title';
         vh.textContent = t('eduVars', { n: vars.length });
+        // La lista ya no tiene scroll propio: quitar el "desplaza la lista".
+        vh.textContent = vh.textContent.split('·')[0].trim();
         box.appendChild(vh);
         let ex: RegExpExecArray | null = null;
         for (const v of vars) { ex = /^([A-Z])(\d+)([A-Z]):/.exec(v.label); if (ex) break; }
@@ -400,10 +409,9 @@ function init(): void {
         row.append(inp, clear);
         box.appendChild(row);
         const vbox = document.createElement('div');
-        Object.assign(vbox.style, {
-          maxHeight: '300px', overflowY: 'auto', marginTop: '6px', padding: '4px',
-          border: '1px solid rgba(255,255,255,.12)', borderRadius: '8px',
-        });
+        // Sin altura fija ni scroll interno: la lista usa el scroll del panel,
+        // así se ven muchas más variantes a primera vista (antes 6-7 en P68871).
+        Object.assign(vbox.style, { marginTop: '6px', padding: '4px' });
         for (const s of vars) vbox.appendChild(mk(s));
         inp.addEventListener('input', () => {
           const q = inp.value.trim().toLowerCase();
@@ -466,7 +474,8 @@ function init(): void {
   });
 
   // Estado inicial fijo de las casillas (evita que el navegador restaure valores anteriores)
-  for (const [id, on] of [['show-ribbon', true], ['show-atoms', false], ['show-backbone', false], ['use-tr', false]] as const) {
+  const startLang = initLang();
+  for (const [id, on] of [['show-ribbon', true], ['show-atoms', false], ['show-backbone', false], ['use-tr', startLang !== 'en']] as const) {
     const el = document.getElementById(id) as HTMLInputElement | null;
     if (el) el.checked = on;
   }
@@ -474,11 +483,12 @@ function init(): void {
     const f = document.getElementById('load-fill');
     if (f) f.style.width = `${Math.round((n / total) * 100)}%`;
     const l = document.getElementById('load-step');
-    if (l) l.textContent = `${t(key)} (${n}/${total})`;
+    const pct = Math.round((n / total) * 100);
+    if (l) l.textContent = `${t(key)} (${n}/${total}) · ${pct}%`;
   };
   document.getElementById('reset-btn')?.addEventListener('click', () => manager.fitToRadius(renderer.radius));
   document.getElementById('goto-edu')?.addEventListener('click', () => document.getElementById('edu')?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
-  langSelect.value = initLang();
+  langSelect.value = startLang;
   refreshLabels();
   manager.start((fps) => { $('stat-fps').textContent = String(fps); });
   const q = new URLSearchParams(location.search).get('id') ?? '';
