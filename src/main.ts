@@ -18,7 +18,7 @@ type Item = [label: string, text: string];
 let stepTotal = 1;
 let onStep: (n: number, total: number, key: string) => void = () => undefined;
 
-const today = (): string => new Date().toISOString().slice(0, 10);
+const today = (): string => new Date().toLocaleDateString('en-CA'); // fecha local: ISO usa UTC y marcaba un día después
 
 /** Clasificación aproximada: ¿la descripción de la variante sugiere una enfermedad? */
 const isDisease = (d: string): boolean =>
@@ -133,13 +133,12 @@ async function fetchInfo(src: Source): Promise<RawInfo> {
   }
   return info;
 }
-
 /** Traducción automática gratuita (MyMemory). Devuelve null si falla; entonces se muestra el inglés. */
 const trCache = new Map<string, string>();
 async function translate(text: string, lang: Lang): Promise<string | null> {
   if (lang === 'en') return text;
   const key = `${lang}|${text}`;
-    const hit = trCache.get(key);
+  const hit = trCache.get(key);
   if (hit) return hit;
   try {
     const d = JSON.parse(await getText(
@@ -216,7 +215,13 @@ function init(): void {
     const tr = isOn('use-tr', false) ? await translate(info.fn, lang) : null;
     if (myId !== renderId) return;
     const origin = t(lang === 'en' ? 'fnSrc' : tr ? 'fnTr' : 'fnEn');
-    renderCard([...head, [`${t('l_fn')} (${origin})`, tr ?? info.fn], ...tail]);
+    // Nombre de la proteína en el idioma actual (una sola llamada; si falla, queda en inglés).
+    const trName = info.name && lang !== 'en' ? await translate(info.name, lang) : null;
+    if (myId !== renderId) return;
+    const headShown: Item[] = trName
+      ? head.map(([l, v]) => (l === t('l_name') ? [l, trName] as Item : [l, v]))
+      : head;
+    renderCard([...headShown, [`${t('l_fn')} (${origin})`, tr ?? info.fn], ...tail]);
     if (lang !== 'en' && !tr) {
       const tb = document.createElement('button');
       tb.className = 'chip-btn';
@@ -363,6 +368,10 @@ function init(): void {
     if (!box) return;
     box.replaceChildren();
     renderer.highlight([]);
+    // Guía breve para quien llega por primera vez.
+    const intro = document.createElement('p');
+    intro.textContent = 'Explora la proteína: arrastra para girar, toca la cinta para ver un aminoácido y baja a las variantes para ver sus efectos.';
+    box.appendChild(intro);
     const dis = info.diseases ?? [];
     const sites = info.sites ?? [];
     document.getElementById('goto-edu')?.classList.toggle('hidden', !(dis.length || sites.length));
@@ -423,7 +432,8 @@ function init(): void {
         const inp = document.createElement('input');
         inp.id = 'var-filter';
         inp.type = 'text';
-        inp.placeholder = t('varFilter');
+        // Marcador corto para que no se recorte junto a "Quitar resaltado".
+        inp.placeholder = getLang() === 'es' ? 'Buscar variante (p. ej. E7V)' : t('varFilter');
         Object.assign(inp.style, { flex: '1', minWidth: '0' });
         row.append(inp, clear);
         box.appendChild(row);
@@ -442,8 +452,41 @@ function init(): void {
           moreBtn.textContent = expanded ? 'Ver menos' : `Ver las ${vars.length} variantes`;
           moreBtn.style.display = vars.length > SHOWN ? '' : 'none';
         };
-        moreBtn.addEventListener('click', () => { expanded = !expanded; applyLimit(); });
+        // Traducción de las descripciones de las variantes al idioma actual
+        // (servicio externo MyMemory, el mismo de la función; con caché).
+        // Solo las 12 visibles primero; el resto al desplegar "Ver más".
+        // Si el servicio falla o llega a su límite diario, quedan en inglés.
+        const trQueue: { b: HTMLButtonElement; s: Site }[] = [];
+        let trRunning = 0;
+        const pumpTr = () => {
+          while (trRunning < 4 && trQueue.length) {
+            const job = trQueue.shift()!;
+            trRunning++;
+            const parts = job.s.label.split(': ');
+            const desc = parts.slice(1).join(': ');
+            void translate(desc, getLang()).then((out) => {
+              trRunning--;
+              if (out) {
+                job.b.textContent = `${parts[0]}: ${out}`;
+                job.b.title = `${parts[0]}: ${out}`;
+              }
+              pumpTr();
+            });
+          }
+        };
+        const translateShown = () => {
+          if (getLang() === 'en') return;
+          vbtns.forEach((b, i) => {
+            if (i >= SHOWN && !expanded) return;
+            if (b.dataset.tr) return;
+            b.dataset.tr = '1';
+            trQueue.push({ b, s: vars[i] });
+          });
+          pumpTr();
+        };
+        moreBtn.addEventListener('click', () => { expanded = !expanded; applyLimit(); translateShown(); });
         applyLimit();
+        translateShown();
         inp.addEventListener('input', () => {
           const q = inp.value.trim().toLowerCase();
           if (q) {
@@ -480,8 +523,7 @@ function init(): void {
       box.appendChild(n);
     }
   };
-
-  const srcModal = document.getElementById('sources-modal');
+    const srcModal = document.getElementById('sources-modal');
   document.getElementById('src-btn')?.addEventListener('click', () => {
     const body = document.getElementById('src-body');
     if (body) {
