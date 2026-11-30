@@ -30,6 +30,17 @@ const isDisease = (d: string): boolean =>
  *  (Huisman et al. 1996; PubMed 3391614). No inventar códigos para otros casos. */
 const KNOWN_VARIANT_CODES: Record<string, string> = { 'P68871:24': 'V24del' };
 
+/** Traducción de las enfermedades más comunes en hemoglobina (HBB/HBA1).
+ *  Solo las de esta lista se traducen; cualquier otra se muestra en inglés tal cual. */
+const DISEASE_ES: Record<string, string> = {
+  'Heinz body anemias': 'Anemias por cuerpos de Heinz',
+  'Beta-thalassemia': 'Beta-talasemia',
+  'Beta-thalassemia, dominant, inclusion body type': 'Beta-talasemia dominante, tipo con cuerpos de inclusión',
+  'Sickle cell disease': 'Anemia falciforme',
+  'Alpha-thalassemia': 'Alfa-talasemia',
+  'Hemoglobin H disease': 'Enfermedad de la hemoglobina H',
+};
+
 async function getText(url: string): Promise<string> {
   const res = await fetch(url);
   if (!res.ok) throw new Error(`HTTP ${res.status} en ${url}`);
@@ -359,7 +370,7 @@ function init(): void {
       const p = document.createElement('p');
       const b = document.createElement('b');
       b.textContent = `${t('eduDis')}: `;
-      p.append(b, dis.map((d) => d.name).join('; '));
+      p.append(b, dis.map((d) => DISEASE_ES[d.name] ?? d.name).join('; '));
       box.appendChild(p);
     }
     if (sites.length) {
@@ -371,9 +382,10 @@ function init(): void {
       const mk = (s: Site): HTMLButtonElement => {
         const b = document.createElement('button');
         b.className = `chip-btn ${s.kind}${s.disease ? ' dis' : ''}`;
-        b.textContent = s.kind === 'variant' || s.label.length <= 46 ? s.label : `${s.label.slice(0, 46)}…`;
+        b.textContent = s.label;
         if (s.kind === 'variant') {
-          Object.assign(b.style, { display: 'block', width: '100%', boxSizing: 'border-box', textAlign: 'left', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' });
+          // Texto completo, sin recortar con "…": el botón crece a dos líneas si hace falta.
+          Object.assign(b.style, { display: 'block', width: '100%', boxSizing: 'border-box', textAlign: 'left', whiteSpace: 'normal' });
         }
         b.title = s.label;
         b.addEventListener('click', () => renderer.highlight([{ start: s.start, end: s.end, color: colors[s.kind] }]));
@@ -400,12 +412,19 @@ function init(): void {
           eh.textContent = t('varHelp', { c: `${ex[1]}${ex[2]}${ex[3]}`, p: ex[2], o: ex[1], n: ex[3] });
           box.appendChild(eh);
         }
+        // Abreviaturas frecuentes en las descripciones de variantes de hemoglobina
+        // (los textos de UniProt vienen en inglés y no se reescriben).
+        const gl = document.createElement('div');
+        gl.className = 'edu-title';
+        gl.textContent = 'Abreviaturas: Hb = hemoglobina · B-THAL = beta-talasemia · SKCA = anemia falciforme · O(2) = oxígeno';
+        box.appendChild(gl);
         const row = document.createElement('div');
         Object.assign(row.style, { display: 'flex', gap: '6px', marginTop: '6px' });
         const inp = document.createElement('input');
         inp.id = 'var-filter';
         inp.type = 'text';
         inp.placeholder = t('varFilter');
+        Object.assign(inp.style, { flex: '1', minWidth: '0' });
         row.append(inp, clear);
         box.appendChild(row);
         const vbox = document.createElement('div');
