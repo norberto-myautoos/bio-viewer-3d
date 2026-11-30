@@ -41,6 +41,37 @@ const DISEASE_ES: Record<string, string> = {
   'Hemoglobin H disease': 'Enfermedad de la hemoglobina H',
 };
 
+/** Traducción local (sin servicio externo) de las frases más frecuentes en las
+ *  descripciones de variantes de UniProt. Es determinista e instantánea: la
+ *  traducción en vivo de 60 textos saturaba el límite diario de MyMemory y
+ *  solo se traducían las 12 primeras. Lo que no está en esta lista queda en
+ *  inglés tal cual (nombres propios, lugares y códigos no se tocan). */
+const VARIANT_ES: [RegExp, string][] = [
+  [/^in /i, 'en '],
+  [/confers resistance to severe malaria/gi, 'confiere resistencia a la malaria grave'],
+  [/confers resistance to malaria/gi, 'confiere resistencia a la malaria'],
+  [/at heterozygosity/gi, 'en heterocigosis'],
+  [/O\(2\) affinity (?:up|increased)/gi, 'afinidad por el O₂ aumentada'],
+  [/O\(2\) affinity (?:down|decreased)/gi, 'afinidad por el O₂ reducida'],
+  [/O\(2\)/g, 'O₂'],
+  [/non-spherocytic haemolytic anemia/gi, 'anemia hemolítica no esferocítica'],
+  [/haemolytic anemia/gi, 'anemia hemolítica'],
+  [/beta-thalassemia/gi, 'beta-talasemia'],
+  [/B-TAL/g, 'B-THAL'],
+  [/mildly unstable/gi, 'levemente inestable'],
+  [/unstable/gi, 'inestable'],
+  [/severe/gi, 'grave'],
+  [/haemoglobin/gi, 'hemoglobina'],
+  [/sickle cell/gi, 'falciforme'],
+];
+const localizeVariantDesc = (desc: string): string => {
+  let out = desc;
+  for (const [re, rep] of VARIANT_ES) out = out.replace(re, rep);
+  return out;
+};
+/** Quita un rótulo que a veces trae la traducción automática («Nombre: …»). */
+const cleanTranslatedName = (s: string): string => s.replace(/^(nombre|name)\s*:\s*/i, '').trim();
+
 async function getText(url: string): Promise<string> {
   const res = await fetch(url);
   if (!res.ok) throw new Error(`HTTP ${res.status} en ${url}`);
@@ -216,7 +247,8 @@ function init(): void {
     if (myId !== renderId) return;
     const origin = t(lang === 'en' ? 'fnSrc' : tr ? 'fnTr' : 'fnEn');
     // Nombre de la proteína en el idioma actual (una sola llamada; si falla, queda en inglés).
-    const trName = info.name && lang !== 'en' ? await translate(info.name, lang) : null;
+    const trNameRaw = info.name && lang !== 'en' ? await translate(info.name, lang) : null;
+    const trName = trNameRaw ? cleanTranslatedName(trNameRaw) : null;
     if (myId !== renderId) return;
     const headShown: Item[] = trName
       ? head.map(([l, v]) => (l === t('l_name') ? [l, trName] as Item : [l, v]))
@@ -368,12 +400,15 @@ function init(): void {
     if (!box) return;
     box.replaceChildren();
     renderer.highlight([]);
-    // Guía breve para quien llega por primera vez.
-    const intro = document.createElement('p');
-    intro.textContent = 'Explora la proteína: arrastra para girar, toca la cinta para ver un aminoácido y baja a las variantes para ver sus efectos.';
-    box.appendChild(intro);
     const dis = info.diseases ?? [];
     const sites = info.sites ?? [];
+    // Guía breve para quien llega por primera vez. En entradas experimentales
+    // (sin enfermedades ni variantes) no se prometen variantes.
+    const intro = document.createElement('p');
+    intro.textContent = src.predicted || dis.length > 0 || sites.length > 0
+      ? 'Explora la proteína: arrastra para girar, toca la cinta para ver un aminoácido y baja a las variantes para ver sus efectos.'
+      : 'Esta entrada es experimental y no incluye enfermedades ni variantes: explora la estructura en 3D y toca la cinta para ver un aminoácido.';
+    box.appendChild(intro);
     document.getElementById('goto-edu')?.classList.toggle('hidden', !(dis.length || sites.length));
     if (dis.length) {
       const p = document.createElement('p');
@@ -391,12 +426,16 @@ function init(): void {
       const mk = (s: Site): HTMLButtonElement => {
         const b = document.createElement('button');
         b.className = `chip-btn ${s.kind}${s.disease ? ' dis' : ''}`;
-        b.textContent = s.label;
+        // Variantes: descripción localizada con el diccionario (sin servicio externo).
+        const shown = s.kind === 'variant' && getLang() !== 'en'
+          ? `${s.label.split(': ')[0]}: ${localizeVariantDesc(s.label.split(': ').slice(1).join(': '))}`
+          : s.label;
+        b.textContent = shown;
         if (s.kind === 'variant') {
           // Texto completo, sin recortar con "…": el botón crece a dos líneas si hace falta.
           Object.assign(b.style, { display: 'block', width: '100%', boxSizing: 'border-box', textAlign: 'left', whiteSpace: 'normal' });
         }
-        b.title = s.label;
+        b.title = shown;
         b.addEventListener('click', () => renderer.highlight([{ start: s.start, end: s.end, color: colors[s.kind] }]));
         return b;
       };
@@ -452,41 +491,8 @@ function init(): void {
           moreBtn.textContent = expanded ? 'Ver menos' : `Ver las ${vars.length} variantes`;
           moreBtn.style.display = vars.length > SHOWN ? '' : 'none';
         };
-        // Traducción de las descripciones de las variantes al idioma actual
-        // (servicio externo MyMemory, el mismo de la función; con caché).
-        // Solo las 12 visibles primero; el resto al desplegar "Ver más".
-        // Si el servicio falla o llega a su límite diario, quedan en inglés.
-        const trQueue: { b: HTMLButtonElement; s: Site }[] = [];
-        let trRunning = 0;
-        const pumpTr = () => {
-          while (trRunning < 4 && trQueue.length) {
-            const job = trQueue.shift()!;
-            trRunning++;
-            const parts = job.s.label.split(': ');
-            const desc = parts.slice(1).join(': ');
-            void translate(desc, getLang()).then((out) => {
-              trRunning--;
-              if (out) {
-                job.b.textContent = `${parts[0]}: ${out}`;
-                job.b.title = `${parts[0]}: ${out}`;
-              }
-              pumpTr();
-            });
-          }
-        };
-        const translateShown = () => {
-          if (getLang() === 'en') return;
-          vbtns.forEach((b, i) => {
-            if (i >= SHOWN && !expanded) return;
-            if (b.dataset.tr) return;
-            b.dataset.tr = '1';
-            trQueue.push({ b, s: vars[i] });
-          });
-          pumpTr();
-        };
-        moreBtn.addEventListener('click', () => { expanded = !expanded; applyLimit(); translateShown(); });
+        moreBtn.addEventListener('click', () => { expanded = !expanded; applyLimit(); });
         applyLimit();
-        translateShown();
         inp.addEventListener('input', () => {
           const q = inp.value.trim().toLowerCase();
           if (q) {
