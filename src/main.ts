@@ -59,6 +59,8 @@ const VARIANT_ES: [RegExp, string][] = [
   [/beta-thalassemia/gi, 'beta-talasemia'],
   [/B-TAL/g, 'B-THAL'],
   [/mildly unstable/gi, 'levemente inestable'],
+  [/slightly unstable/gi, 'levemente inestable'],
+  [/\bslightly\b/gi, 'levemente'],
   [/unstable/gi, 'inestable'],
   [/severe/gi, 'grave'],
   [/haemoglobin/gi, 'hemoglobina'],
@@ -464,7 +466,7 @@ function init(): void {
         // (los textos de UniProt vienen en inglés y no se reescriben).
         const gl = document.createElement('div');
         gl.className = 'edu-title';
-        gl.textContent = 'Abreviaturas: Hb = hemoglobina · B-THAL = beta-talasemia · SKCA = anemia falciforme · O(2) = oxígeno';
+        gl.textContent = 'Abreviaturas: Hb = hemoglobina · B-THAL = beta-talasemia · SKCA = anemia falciforme · O₂ = oxígeno';
         box.appendChild(gl);
         const row = document.createElement('div');
         Object.assign(row.style, { display: 'flex', gap: '6px', marginTop: '6px' });
@@ -488,7 +490,7 @@ function init(): void {
         moreBtn.className = 'chip-btn';
         const applyLimit = () => {
           vbtns.forEach((b, i) => { b.style.display = i < SHOWN || expanded ? 'block' : 'none'; });
-          moreBtn.textContent = expanded ? 'Ver menos' : `Ver las ${vars.length} variantes`;
+          moreBtn.textContent = expanded ? 'Ver menos' : `Ver todas (${vars.length})`;
           moreBtn.style.display = vars.length > SHOWN ? '' : 'none';
         };
         moreBtn.addEventListener('click', () => { expanded = !expanded; applyLimit(); });
